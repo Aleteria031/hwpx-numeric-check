@@ -2,7 +2,7 @@
 
 A small Python command-line tool that checks the numbers written in an HWPX document (the XML-based format of the Hangul word processor) against the values they came from. You describe where each number sits and what it should be; the tool reads the document and reports, per check, whether the written number, percentage, total, or 100% sum agrees with the source.
 
-It catches mistakes that a proofreader rarely sees: "12 of 15 (75%)" where the rate should be 80%, table shares that add up to 99.9%, a total that no longer matches its rows after an edit, or a count written with the wrong unit.
+It catches mistakes that are easy to miss in a manual review: "12 of 15 (75%)" where the rate should be 80%, table shares that add up to 99.9%, a total that no longer matches its rows after an edit, or a count written with the wrong unit.
 
 The repository also includes `korean_doc_text.py`, a few helpers that write numbers the way Korean official documents do (won amounts in figures and Korean numerals, dates with the weekday, age, increase/decrease phrases).
 
@@ -22,27 +22,94 @@ python examples/demo.py
 python check_hwpx.py DOCUMENT.hwpx SPEC.json [--pdf RENDERED.pdf] [--json]
 ```
 
-Exit codes: `0` every check matched, `1` at least one number disagrees with its source, `2` a check needs review (the number could not be located uniquely, a value is missing or undecided, units conflict) or the input is invalid. Each output line shows the check id, its `rc`, and a short state label. The state labels are Korean words; use `rc` and `reason` (English) in scripts.
+- `--pdf RENDERED.pdf`: also find each checked number in a PDF exported from the same document, and check that its characters stay inside the page (and, for table cells, inside the cell rules) and do not overlap. Needs PyMuPDF.
+- `--json`: print every result as JSON instead of one line per check.
 
-To see a working spec, write the demo files and run the checker on one:
+### Results
+
+Each check gets an `rc`; the exit code is the largest `rc` of all checks.
+
+| `rc` | Meaning | Examples |
+|---|---|---|
+| 0 | the written number matches the source | |
+| 1 | the document disagrees with the spec | wrong value or decimal places, percentages not adding up to 100, unit conflict, row label differs, an address inside a merged cell, the same input used twice |
+| 2 | the check cannot be decided | number not found or found twice, blank or undecided value, zero denominator, malformed spec |
+
+The exit code is also `2` when the document or the spec cannot be read at all (the error goes to stderr).
+
+Default output, one line per check: id, `rc`, a state label, and in brackets the reason when `rc` is not 0.
 
 ```
-python examples/demo.py --write demo-out
-python check_hwpx.py demo-out/match.hwpx demo-out/match_spec.json
+agree-rate   rc=1 <state> (Value or decimal precision mismatch)
 ```
 
-The spec is a JSON object with three keys:
+The state label is a short Korean word ("match", "mismatch", "needs review" and so on); scripts should read `rc` and `reason`, which are in English. With `--json` the output is a list with one object per check: `id`, `rc`, `state`, `reason` (only when `rc` is not 0), `calculated` and `unit` (the expected value), `delta` and `delta_unit` (written minus expected, for checks with a target), and `observations` (for each input and the target: where it was read, the text found, the number token and its position).
 
-- `blocks`: `{id: paragraph number}`. Paragraphs are the top-level paragraphs of all sections, counted from 1. A paragraph that holds one table is read as that table (rows and columns counted from 1); a table nested inside a cell stays part of that cell.
-- `facts`: `{key: {"group", "value", "unit"}}`, the source values. `value` is a number written as a string.
-- `checks`: a list. Each check has `id`, `op`, `group`, `unit`, and `inputs`; `percent`, `sum` and `value` also take a `target`.
-  - `op`: `percent` (first input divided by second, times 100), `sum`, `value` (one input), or `total100` (inputs must add up to 100%).
-  - Optional: `places` (decimal places the result must show, default 0), `rounding` (`half_up` or `half_even`), `conversion` (`{unit: factor}` to sum mixed units), `calc_only`, `multiple` (multiple-response percentages, sum not required to be 100).
-  - Each input and the target point to a location: `block`, and for tables `row`, `col` and `label` (the text of the row's first cell). `prefix` and `suffix` pick one number when the text holds several. `implicit_unit` declares the unit of a table cell that holds a bare number. `key` names the fact an input must equal.
+### Writing a spec
 
-A number is accepted only when it appears exactly once at its location, followed by its unit and then a boundary character (`( ) , . ; / · [ ]`) or the end of the text. Anything less exact is reported for review rather than guessed.
+A spec is a JSON object with three keys. This one checks the first paragraph of a document whose text is `A 15people of which 12people (80%) agreed`:
 
-`korean_doc_text.py` is a plain module: `won_korean`, `date_kr`, `man_age`, `change_phrase`, `pp_phrase`.
+```json
+{
+  "blocks": {"intro": 1},
+  "facts": {
+    "agreed": {"group": "A", "value": "12", "unit": "people"},
+    "asked":  {"group": "A", "value": "15", "unit": "people"}
+  },
+  "checks": [
+    {"id": "agree-rate", "op": "percent", "group": "A", "unit": "%",
+     "inputs": [{"block": "intro", "key": "agreed", "prefix": "which"},
+                {"block": "intro", "key": "asked", "prefix": "A", "suffix": "of"}],
+     "target": {"block": "intro"}}
+  ]
+}
+```
+
+`python examples/demo.py --write demo-out` writes four complete documents and specs, including table checks, to `demo-out/`.
+
+`blocks` maps a name to a paragraph number. Paragraphs are the top-level paragraphs of the document, counted from 1 and continuing across sections (section 2 does not restart the count). Paragraphs inside table cells are not counted. A paragraph that holds one table is read as that table; a table nested inside a cell stays part of that cell.
+
+`facts` maps a key to a source value. All three fields are strings:
+
+- `group`: who or what the value belongs to (for example a study arm). Every fact a check uses must have the check's `group`.
+- `value`: the number, written with digits, optional thousands separators and an optional decimal part (`"1,234.5"`).
+- `unit`: the unit written right after the number in the document (`"people"`, `"%"`, or `""` for none).
+
+`checks` is a list. Each check has:
+
+- `id`: a name for the output.
+- `op`: what is calculated from the inputs and then compared with the target:
+  - `percent`: exactly two inputs, first divided by second, times 100. The check's `unit` must be `"%"`, and both inputs must have the same unit.
+  - `sum`: the sum of the inputs.
+  - `value`: exactly one input, compared as is.
+  - `total100`: the inputs must add up to 100. `unit` must be `"%"`; no target.
+- `group`, `unit`: the group of every fact used, and the unit of the result.
+- `inputs`: a list of locations, each with a `key` naming the fact it must equal.
+- `target`: the location of the written result (not used by `total100`).
+- Optional:
+  - `places`: decimal places the result must show, 0 to 12, default 0.
+  - `rounding`: `"half_up"` (default) or `"half_even"`.
+  - `conversion`: for every `op` except `percent`, `{"unit": "factor"}`. An input in that unit is multiplied by the factor (a string) before it is added, e.g. `{"hours": "60"}` for a result in minutes.
+  - `calc_only`: `true` on a `sum` without a target: report the sum, compare nothing.
+  - `multiple`: `true` on a `total100` of multiple-response percentages: the 100% rule is skipped.
+
+A location has `block` and, for a table block, `row` and `col` (both required, counted from 1). In a table, the first cell of the row must read `label`, which defaults to the check's `group`. Any location may add:
+
+- `prefix`, `suffix`: the number used is the one directly preceded by `prefix` and directly followed by its unit and then `suffix`. Use them when the text holds more than one number.
+- `implicit_unit`: for a table cell that holds a bare number, the unit it is meant to have (a string equal to the unit being read; not `"%"`).
+- `subtotal`: `true` on a `sum` input that is the subtotal of the inputs before it; it is checked and then left out of the sum.
+
+All whitespace, including line breaks, is removed before matching, so `15 people` and `15people` read the same. After the number and its unit, the next character must be one of `( ) , . ; / · [ ]` or the end of the text, unless a `suffix` is given. Anything less exact is reported rather than guessed.
+
+### Text helpers
+
+`korean_doc_text.py` is a plain module; every function returns a string. The exact Korean output of each is in its self-test.
+
+- `won_korean(n)`: a non-negative integer amount in won, written in figures and in Korean numerals.
+- `date_kr("YYYYMMDD")`: the date in the official dotted form with the Korean weekday.
+- `man_age(birth, today=None)`: a birth date (`"YYMMDD"` or `"YYYYMMDD"`) followed by the age in completed years.
+- `change_phrase(old, new, unit="", places=0)`: the percent change and the absolute change, with an increase or decrease word and arrow.
+- `pp_phrase(old_pct, new_pct, places=1)`: the change between two percentages in percentage points.
 
 ## Self-test
 
@@ -58,14 +125,14 @@ The demo builds four synthetic documents with the standard library (no real file
 
 - The tool does not find numbers by itself. Every number you want checked must be described in the spec.
 - Paragraphs are counted at the top level only. A number inside a text box or a nested table cannot be addressed separately.
-- A paragraph that holds two or more tables is rejected (exit 2). Addressing a cell covered by a merge is reported as an input error (rc 1).
+- A paragraph that holds two or more tables cannot be used as a block (exit 2). Addressing a cell covered by a merge gives `rc` 1.
 - `--pdf` matches rendered text by character position and table rules drawn as lines; it reports clipping and overlap but has only been used with PDFs exported by the Hangul word processor.
 - The state labels in the output are Korean.
 
 ## Related tools
 
 - [python-hwpx](https://github.com/airmang/python-hwpx): full HWPX reading and editing library. Use it to build or modify documents; this tool only reads them.
-- [num2words](https://pypi.org/project/num2words/) (`lang="ko"`) and [korean-number](https://pypi.org/project/korean-number/): convert numbers to Korean words. `won_korean` covers the same ground for the one format official documents use.
+- [num2words](https://pypi.org/project/num2words/) (`lang="ko"`) and [korean-number](https://pypi.org/project/korean-number/): convert numbers to Korean words. `won_korean` covers the won-amount format used in official documents, with figures and words side by side.
 
 ## License
 
