@@ -21,6 +21,13 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
+    if args.pdf:
+        try:
+            import fitz
+            fitz.open(args.pdf).close()
+        except Exception as exc:  # missing PyMuPDF, or a file it cannot open
+            print("error: cannot read PDF %s: %s" % (args.pdf, exc), file=sys.stderr)
+            return 2
     try:
         with open(args.spec, encoding="utf-8") as f:
             spec = json.load(f)
