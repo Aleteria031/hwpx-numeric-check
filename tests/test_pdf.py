@@ -6,7 +6,10 @@ import sys
 import tempfile
 
 try:
-    import fitz
+    try:
+        import pymupdf as fitz
+    except ImportError:  # PyMuPDF older than 1.24.3 has only the fitz name
+        import fitz
 except (ImportError, OSError):
     print("PyMuPDF (fitz) is required for the PDF regression tests.", file=sys.stderr)
     sys.exit(2)

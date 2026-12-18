@@ -23,7 +23,10 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     if args.pdf:
         try:
-            import fitz
+            try:
+                import pymupdf as fitz
+            except ImportError:  # PyMuPDF older than 1.24.3 has only the fitz name
+                import fitz
             fitz.open(args.pdf).close()
         except Exception as exc:  # missing PyMuPDF, or a file it cannot open
             print("error: cannot read PDF %s: %s" % (args.pdf, exc), file=sys.stderr)

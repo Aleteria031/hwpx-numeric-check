@@ -47,7 +47,10 @@ def grid(table, rows):
 
 
 def pdf_lines(path):
-    import fitz
+    try:
+        import pymupdf as fitz
+    except ImportError:  # PyMuPDF older than 1.24.3 has only the fitz name
+        import fitz
     lines = []
     with fitz.open(path) as doc:
         for page in doc:
