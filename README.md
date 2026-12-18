@@ -4,11 +4,11 @@ A small Python command-line tool that checks the numbers written in an HWPX docu
 
 It catches mistakes that are easy to miss in a manual review: "12 of 15 (75%)" where the rate should be 80%, table shares that add up to 99.9%, a total that no longer matches its rows after an edit, or a count written with the wrong unit.
 
-The repository also includes `korean_doc_text.py`, a few helpers that write numbers the way Korean official documents do (won amounts in figures and Korean numerals, dates with the weekday, age, increase/decrease phrases).
+The repository also includes `korean_doc_text.py`, a separate module of text helpers for Korean official documents (see [Korean text helpers](#korean-text-helpers-separate-module)). The checker does not use it.
 
 ## Install
 
-Requirements: Python 3.10 or newer (tested with 3.14). The checker uses the standard library only. Optional: [PyMuPDF](https://pypi.org/project/PyMuPDF/) (`pip install pymupdf`) for `--pdf`.
+Requirements: Python 3.10 or newer (the code uses `X | None` type hints). Tested with Python 3.11, 3.12 and 3.14 on Windows and 3.14 on Linux (WSL2); 3.10 has not been checked. The checker uses the standard library only. Optional: [PyMuPDF](https://pypi.org/project/PyMuPDF/) (`pip install pymupdf`) for `--pdf`.
 
 ```
 git clone https://github.com/Aleteria031/hwpx-numeric-check.git
@@ -118,9 +118,9 @@ python check_hwpx.py spec-out/monthly-report.hwpx examples/monthly_report_spec.j
 
 The first command builds `spec-out/monthly-report.hwpx` and a copy with one wrong table count, and checks that the spec passes the first and flags `total-requests` in the second. The second command is the check you would run on your own report.
 
-### Text helpers
+## Korean text helpers (separate module)
 
-`korean_doc_text.py` is a plain module; every function returns a string. The exact Korean output of each is in its self-test.
+`korean_doc_text.py` is independent of the checker: `check_hwpx.py` and `hwpx_numeric.py` do not import it, and you can copy it into another project on its own. It writes numbers, dates and changes the way Korean official documents usually show them. It is a plain module with no dependencies; every function returns a Korean string. The exact output of each is in its self-test.
 
 - `won_korean(n)`: a non-negative integer amount in won, written in figures and in Korean numerals.
 - `date_kr("YYYYMMDD")`: the date in the official dotted form with the Korean weekday.
@@ -146,6 +146,11 @@ The demo builds four synthetic documents with the standard library (no real file
 - Paragraphs are counted at the top level only. A number inside a text box or a nested table cannot be addressed separately.
 - A paragraph that holds two or more tables cannot be used as a block (exit 2). Addressing a cell covered by a merge gives `rc` 1.
 - `--pdf` matches rendered text by character position and table rules drawn as lines; it reports clipping and overlap but has only been used with PDFs exported by the Hangul word processor.
+
+## Support scope and no warranty
+
+- The tool is provided as is, under the MIT license, with no warranty. A passing result means only that the numbers you described in the spec agree with the values you gave; it does not show that the document, its sources or its other numbers are correct.
+- Real documents are not debugged or supported one by one. Issues are welcome when they come with a synthetic document that reproduces the problem (built like `examples/demo.py`), the spec and the exact command. Do not attach real documents.
 
 ## Related tools
 
