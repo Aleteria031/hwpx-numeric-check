@@ -101,6 +101,23 @@ A location has `block` and, for a table block, `row` and `col` (both required, c
 
 All whitespace, including line breaks, is removed before matching, so `15 people` and `15people` read the same. After the number and its unit, the next character must be one of `( ) , . ; / · [ ]` or the end of the text, unless a `suffix` is given. Anything less exact is reported rather than guessed.
 
+### Writing a spec for a recurring report
+
+When the same report comes out every month with the same layout, write the spec once and change only the `value` fields each month. [`examples/monthly_report_spec.json`](examples/monthly_report_spec.json) checks a report whose first paragraph reads `Nov 40requests of which 30requests (75%) were closed`, whose second paragraph is a table of request types with counts and shares, and whose third paragraph gives the total:
+
+- `close-rate`: 30 of 40 is written as 75%.
+- `total-requests`: the table counts (18 and 22) add up to the 40 in the total paragraph.
+- `share-100`: the table shares (45.0% and 55.0%) add up to 100.0%.
+
+To see it run on a synthetic report:
+
+```
+python tests/test_spec_example.py --write spec-out
+python check_hwpx.py spec-out/monthly-report.hwpx examples/monthly_report_spec.json
+```
+
+The first command builds `spec-out/monthly-report.hwpx` and a copy with one wrong table count, and checks that the spec passes the first and flags `total-requests` in the second. The second command is the check you would run on your own report.
+
 ### Text helpers
 
 `korean_doc_text.py` is a plain module; every function returns a string. The exact Korean output of each is in its self-test.
@@ -117,9 +134,11 @@ All whitespace, including line breaks, is removed before matching, so `15 people
 python hwpx_numeric.py
 python korean_doc_text.py
 python examples/demo.py
+python tests/test_spec_example.py
+python tests/test_pdf.py
 ```
 
-The demo builds four synthetic documents with the standard library (no real files) and checks the exit code and the set of failing checks for each: all matching, a wrong percentage, shares that do not add up to 100%, and a table with a nested table in one cell. It prints `RESULT: PASS (4/4)` and exits 0.
+The demo builds four synthetic documents with the standard library (no real files) and checks the exit code and the set of failing checks for each: all matching, a wrong percentage, shares that do not add up to 100%, and a table with a nested table in one cell. It prints `RESULT: PASS (4/4)` and exits 0. `tests/test_spec_example.py` runs the monthly report example above. `tests/test_pdf.py` needs PyMuPDF: it draws synthetic PDFs and checks that `--pdf` passes a clean layout and reports text past the page edge, text crossing a cell rule and overlapping characters; without PyMuPDF it exits 2.
 
 ## Limitations
 

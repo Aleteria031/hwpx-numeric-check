@@ -1,0 +1,26 @@
+{
+  "blocks": {"intro": 1, "tbl": 2, "total": 3},
+  "facts": {
+    "closed": {"group": "Nov", "value": "30", "unit": "requests"},
+    "received": {"group": "Nov", "value": "40", "unit": "requests"},
+    "count_repair": {"group": "all", "value": "18", "unit": "requests"},
+    "count_install": {"group": "all", "value": "22", "unit": "requests"},
+    "share_repair": {"group": "all", "value": "45.0", "unit": "%"},
+    "share_install": {"group": "all", "value": "55.0", "unit": "%"}
+  },
+  "checks": [
+    {"id": "close-rate", "op": "percent", "group": "Nov", "unit": "%",
+     "inputs": [{"block": "intro", "key": "closed", "prefix": "which"},
+                {"block": "intro", "key": "received", "prefix": "Nov", "suffix": "of"}],
+     "target": {"block": "intro"}},
+    {"id": "total-requests", "op": "sum", "group": "all", "unit": "requests",
+     "inputs": [{"block": "tbl", "row": 2, "col": 2, "key": "count_repair", "label": "repair",
+                 "implicit_unit": "requests"},
+                {"block": "tbl", "row": 3, "col": 2, "key": "count_install", "label": "install",
+                 "implicit_unit": "requests"}],
+     "target": {"block": "total"}},
+    {"id": "share-100", "op": "total100", "group": "all", "unit": "%", "places": 1,
+     "inputs": [{"block": "tbl", "row": 2, "col": 3, "key": "share_repair", "label": "repair"},
+                {"block": "tbl", "row": 3, "col": 3, "key": "share_install", "label": "install"}]}
+  ]
+}
