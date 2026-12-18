@@ -160,3 +160,5 @@ The demo builds four synthetic documents with the standard library (no real file
 ## License
 
 MIT. See `LICENSE`.
+
+The optional `--pdf` check and `tests/test_pdf.py` use [PyMuPDF](https://github.com/pymupdf/PyMuPDF), a separate project licensed under AGPL-3.0 or a commercial license from Artifex (checked 2026-12-18 on PyPI and in the upstream repository). It is not bundled with or vendored into this repository; you install it yourself if you want those features.
