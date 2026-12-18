@@ -43,7 +43,7 @@ Default output, one line per check: id, `rc`, a state label, and in brackets the
 agree-rate   rc=1 mismatch (Value or decimal precision mismatch)
 ```
 
-The state label is a short English phrase: `match`, `zero`, `mismatch`, `needs review`, `input error`, `blank`, `unconfirmed`, `sum skipped`, `not computable`, `clipped`, `overlap`, `no total to compare` or `multi-answer sum not checked` (an input row excluded as a subtotal shows `subtotal excluded` in `observations`). Scripts should read `rc` and `reason`; the labels are for people. With `--json` the output is a list with one object per check: `id`, `rc`, `state`, `reason` (only when `rc` is not 0), `calculated` and `unit` (the expected value), `delta` and `delta_unit` (written minus expected, for checks with a target), and `observations` (for each input and the target: where it was read, the text found, the number token and its position).
+The state label is a short English phrase: `match`, `zero` (a match where the value is 0), `mismatch`, `needs review`, `input error`, `blank`, `unconfirmed`, `sum skipped`, `not computable`, `clipped`, `overlap`, `no total to compare` or `multi-answer sum not checked` (an input row excluded as a subtotal shows `subtotal excluded` in `observations`). Scripts should read `rc` and `reason`; the labels are for people. With `--json` the output is a list with one object per check: `id`, `rc`, `state`, `reason` (only when `rc` is not 0), `calculated` and `unit` (the expected value), `delta` and `delta_unit` (written minus expected, for checks with a target), and `observations` (for each input and the target: where it was read, the text found, the number token and its position).
 
 ### Writing a spec
 
