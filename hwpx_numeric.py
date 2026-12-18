@@ -13,7 +13,7 @@ class Issue(Exception):
         self.rc, self.state, self.reason = rc, state, reason
 
 
-def require(condition, reason, rc=2, state="검토"):
+def require(condition, reason, rc=2, state="needs review"):
     if not condition:
         raise Issue(rc, state, reason)
 
@@ -36,10 +36,10 @@ def grid(table, rows):
             r, c = (int(a.get(k+"Addr"))+1 for k in ("row", "col"))
             h, w = (int(s.get(k+"Span")) for k in ("row", "col"))
             require(r == i and 1 <= c <= nc and 1 <= h <= nr-r+1 and 1 <= w <= nc-c+1,
-                    f"Invalid cell range at {r},{c}", 1, "입력 오류")
+                    f"Invalid cell range at {r},{c}", 1, "input error")
             for x in range(r, r+h):
                 for y in range(c, c+w):
-                    require((x, y) not in occupied, f"Overlapping cells at {x},{y}", 1, "입력 오류")
+                    require((x, y) not in occupied, f"Overlapping cells at {x},{y}", 1, "input error")
                     occupied.add((x, y))
             origins[r, c] = (content(tc), [h, w])
     require(len(occupied) == nr*nc, "Missing cells")
@@ -77,9 +77,9 @@ def locate(lines, context, start, end, row):
     pg, rect, band, offset, rules = matches[0]
     boxes = [b for _, b in band[offset+start:offset+end]]
     require(boxes and all(rect[0] <= x < u <= rect[2] and rect[1] <= y < v <= rect[3]
-                          for x, y, u, v in boxes), "Text outside PDF page bounds", 1, "잘림")
+                          for x, y, u, v in boxes), "Text outside PDF page bounds", 1, "clipped")
     for a, b in zip(boxes, boxes[1:]):
-        require(a[2]-b[0] < .45*min(a[2]-a[0], b[2]-b[0]), "Overlapping PDF characters", 1, "겹침")
+        require(a[2]-b[0] < .45*min(a[2]-a[0], b[2]-b[0]), "Overlapping PDF characters", 1, "overlap")
     result = dict(page=pg, boxes=boxes)
     if row:
         ymid = (boxes[0][1]+boxes[0][3])/2
@@ -92,7 +92,7 @@ def locate(lines, context, start, end, row):
             require(any(y < ymid for y in ys) and any(y > ymid for y in ys), "Missing PDF row boundaries")
             top, bottom = max(y for y in ys if y < ymid), min(y for y in ys if y > ymid)
             require(all(xs[j] <= x < u <= xs[j+1] and top <= y < v <= bottom
-                        for _, (x,y,u,v) in band[i:i+len(text)]), "Text crosses PDF cell boundaries", 1, "잘림")
+                        for _, (x,y,u,v) in band[i:i+len(text)]), "Text crosses PDF cell boundaries", 1, "clipped")
             i += len(text)
         result["columns"] = xs
     return result
@@ -108,15 +108,15 @@ def read(loc, group, blocks, lines, entry, unit):
         rows = block["rows"]
         r, c = loc["row"], loc["col"]
         require(type(r) is type(c) is int and 1 <= r <= len(rows) and 1 <= c <= len(rows[r-1]),
-                "Invalid row or column", 2, "검토")
+                "Invalid row or column", 2, "needs review")
         tbl, = p.findall("{*}run/{*}tbl")  # direct tables only; nested tables stay inside their cell
         cells = grid(tbl, rows)
-        require((r, c) in cells, "Address points to a non-origin position in a merged cell", 1, "입력 오류")
+        require((r, c) in cells, "Address points to a non-origin position in a merged cell", 1, "input error")
         saved, entry["span"] = cells[r, c]
         expected = compact(str(rows[r-1][c-1]))
         label = compact(loc.get("label", group))
         require((label or c == 1) and cells[r, 1][0] == compact(str(rows[r-1][0])) == label,
-                "Row group mismatch", 1, "불일치")
+                "Row group mismatch", 1, "mismatch")
         actual = [cells[r, j][0] if (r, j) in cells else "" for j in range(1, len(rows[r-1])+1)]
         offset, context = len("".join(actual[:c-1])), "".join(actual)
     else:
@@ -127,9 +127,9 @@ def read(loc, group, blocks, lines, entry, unit):
         saved = context = expected
     entry.update(display=saved, spec=expected)
     require(saved or not expected, "Displayed value missing")
-    require(saved == expected, "Saved content differs from the specification", 1, "불일치")
-    require(saved, "Blank value", 2, "공란")
-    require(saved not in ("?", "미정", "미확정", "-"), "Unconfirmed value", 2, "미확정")
+    require(saved == expected, "Saved content differs from the specification", 1, "mismatch")
+    require(saved, "Blank value", 2, "blank")
+    require(saved not in ("?", "미정", "미확정", "-"), "Unconfirmed value", 2, "unconfirmed")
     if table and unit and NUMBER.fullmatch(saved):
         require(loc.get("implicit_unit") == unit and unit != "%", "No supporting declaration for the table unit")
         entry["declared_unit"] = unit
@@ -137,11 +137,11 @@ def read(loc, group, blocks, lines, entry, unit):
     matches = [m for m in NUMBER.finditer(saved) if saved[:m.start()].endswith(prefix)
                and saved[m.end():].startswith(compact(unit)+suffix)]
     if not matches and NUMBER.search(saved) and not prefix and not suffix:
-        raise Issue(1, "합산 보류", "Conflicting units")
+        raise Issue(1, "sum skipped", "Conflicting units")
     require(len(matches) == 1, "No matching number or multiple matches")
     m, = matches
     end = m.end()+len(compact(unit))
-    require(end == len(saved) or saved[end] in "(),.;/·[]" or suffix, "Invalid unit boundary", 1, "합산 보류")
+    require(end == len(saved) or saved[end] in "(),.;/·[]" or suffix, "Invalid unit boundary", 1, "sum skipped")
     token = m.group().replace(",", "").replace("−", "-")
     entry.update(token=token, unit=unit, start=m.start()+1, end=end)
     if lines is not None:
@@ -168,31 +168,31 @@ def check(c, facts, blocks, lines, row):
         item["source"] = fact
         require(all(isinstance(fact[k], str) for k in ("group", "value", "unit"))
                 and NUMBER.fullmatch(fact["value"]), "Invalid source data type or numeric format")
-        require(fact["group"] == group, "Source group mismatch", 1, "불일치")
+        require(fact["group"] == group, "Source group mismatch", 1, "mismatch")
         u = fact["unit"]
         observed = read(loc, group, blocks, lines, item, u)
         pos = (loc["block"], loc.get("row"), loc.get("col"), item["start"])
-        require(key not in keys and pos not in positions, "Duplicate input would cause double counting", 1, "입력 오류")
+        require(key not in keys and pos not in positions, "Duplicate input would cause double counting", 1, "input error")
         keys.add(key)
         positions.add(pos)
         raw = D(fact["value"].replace(",", "").replace("−", "-"))
-        require(observed == raw, "Displayed value differs from the source value", 1, "불일치")
-        require(u != "명" or raw >= 0 and raw == raw.to_integral_value(), "Headcount must be a nonnegative integer", 1, "입력 오류")
+        require(observed == raw, "Displayed value differs from the source value", 1, "mismatch")
+        require(u != "명" or raw >= 0 and raw == raw.to_integral_value(), "Headcount must be a nonnegative integer", 1, "input error")
         require(type(loc.get("subtotal", False)) is bool, "Invalid subtotal flag")
         if loc.get("subtotal"):
-            require(op == "sum" and values and u == unit and sum(values) == raw, "Invalid subtotal", 1, "입력 오류")
-            item["state"] = "소계 제외"
+            require(op == "sum" and values and u == unit and sum(values) == raw, "Invalid subtotal", 1, "input error")
+            item["state"] = "subtotal excluded"
             continue
         if op != "percent" and u != unit:
             factor = c.get("conversion", {}).get(u)
-            require(isinstance(factor, str) and NUMBER.fullmatch(factor) and D(factor) > 0, "Missing or invalid conversion factor", 1, "합산 보류")
+            require(isinstance(factor, str) and NUMBER.fullmatch(factor) and D(factor) > 0, "Missing or invalid conversion factor", 1, "sum skipped")
             raw *= D(factor)
         units.append(u)
         values.append(raw)
     if op == "percent":
         require(len(values) == 2, "Expected one numerator and one denominator")
-        require(unit == "%" and units[0] == units[1], "Incompatible units for percentage calculation", 1, "합산 보류")
-        require(values[1] != 0, "Zero denominator", 2, "계산 불가")
+        require(unit == "%" and units[0] == units[1], "Incompatible units for percentage calculation", 1, "sum skipped")
+        require(values[1] != 0, "Zero denominator", 2, "not computable")
         result = 100*values[0]/values[1]
     else:
         require(op != "value" or len(values) == 1, "Expected exactly one raw value")
@@ -201,20 +201,20 @@ def check(c, facts, blocks, lines, row):
     row.update(calculated=str(expected), unit=unit)
     if c.get("calc_only"):
         require(op == "sum" and "target" not in c, "Calculation-only mode requires a sum without a target")
-        return "비교 합계 없음"
+        return "no total to compare"
     if op == "total100":
         require(unit == "%" and "target" not in c, "A percentage total requires the % unit and no target")
         if c.get("multiple"):
-            return "복수응답 합계 검사 제외"
-        require(expected == 100, "Percentages do not sum to 100%", 1, "불일치")
+            return "multi-answer sum not checked"
+        require(expected == 100, "Percentages do not sum to 100%", 1, "mismatch")
     else:
         target = c["target"]
         item = dict(location=target)
         row["observations"].append(item)
         observed = read(target, group, blocks, lines, item, unit)
         row.update(delta=str(observed-expected), delta_unit="%p" if unit == "%" else unit)
-        require(observed == expected and observed.as_tuple().exponent == -places, "Value or decimal precision mismatch", 1, "불일치")
-    return "실제 0" if op == "value" and expected == 0 else "일치"
+        require(observed == expected and observed.as_tuple().exponent == -places, "Value or decimal precision mismatch", 1, "mismatch")
+    return "zero" if op == "value" and expected == 0 else "match"
 
 
 SECTION = re.compile(r"^Contents/section(\d+)\.xml$")
@@ -295,7 +295,7 @@ def verify_document(spec, path, pdf=None):
             except Issue as e:
                 row.update(rc=e.rc, state=e.state, reason=e.reason)
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError) as e:
-                row.update(rc=2, state="검토", reason=str(e))
+                row.update(rc=2, state="needs review", reason=str(e))
             result.append(row)
     if not result:
         raise ValueError("No checks specified")
@@ -308,7 +308,7 @@ def selftest():
     facts = {k: dict(group="A", value=v, unit="명") for k, v in [("n", "12"), ("d", "15")]}
     c = dict(op="percent", group="A", unit="%", inputs=[dict(block="p", prefix="중", key="n"),
              dict(block="p", prefix="A", key="d", suffix="중")], target=dict(block="p"))
-    assert check(c, facts, blocks, None, dict(observations=[])) == "일치"
+    assert check(c, facts, blocks, None, dict(observations=[])) == "match"
     facts["n"]["value"] = "11"
     try:
         check(c, facts, blocks, None, dict(observations=[]))
